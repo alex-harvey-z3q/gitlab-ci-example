@@ -1,0 +1,20 @@
+#@ load("@ytt:data", "data")
+#@ env = data.values.environment
+
+workflow:
+  rules:
+    - when: always
+
+stages:
+  - render
+
+Render Report:
+  stage: render
+  image: alpine:3.19
+
+  variables:
+    ENV: #@ env
+
+  script:
+    - apk add --no-cache bash coreutils
+    - .gitlab/scripts/render-report.sh -e "$ENV"

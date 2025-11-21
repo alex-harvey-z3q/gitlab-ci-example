@@ -1,0 +1,20 @@
+#@ load("@ytt:data", "data")
+#@ env = data.values.environment
+
+workflow:
+  rules:
+    - when: always
+
+stages:
+  - validate
+
+Data Quality Checks:
+  stage: validate
+  image: alpine:3.19
+
+  variables:
+    ENV: #@ env
+
+  script:
+    - apk add --no-cache bash
+    - .gitlab/scripts/data-quality.sh -e "$ENV"

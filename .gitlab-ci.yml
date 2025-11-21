@@ -1,0 +1,92 @@
+# Parent multiplexer pipeline example
+
+.is_mr: &is_mr >
+  $CI_PIPELINE_SOURCE == "merge_request_event"
+
+.is_push_main: &is_push_main >
+  $CI_PIPELINE_SOURCE == "push" &&
+  $CI_COMMIT_BRANCH == "main"
+
+.is_manual: &is_manual >
+  $CI_PIPELINE_SOURCE == "web"
+
+workflow:
+  rules:
+    - if: *is_mr
+      when: always
+    - if: *is_push_main
+      when: always
+    - if: *is_manual
+      when: always
+    - when: never
+
+variables:
+  PIPELINE:
+    description: "Choose a pipeline"
+    value: NOT_SELECTED
+    options:
+      - NOT_SELECTED
+      - data-quality
+      - render-report
+      - sync-assets
+
+  TARGET_ENV:
+    description: "Environment"
+    value: dev
+    options:
+      - dev
+      - prod
+
+stages:
+  - check
+  - generate
+  - trigger
+
+Shellcheck:
+  stage: check
+  image: koalaman/shellcheck-alpine:stable
+  rules:
+    - if: *is_mr
+      when: always
+    - if: *is_push_main
+      when: always
+    - when: never
+  script:
+    - shellcheck .gitlab/scripts/*.sh
+
+Generate Config:
+  stage: generate
+  image: alpine:3.19
+  rules:
+    - if: *is_manual
+      when: always
+    - when: never
+  script:
+    - |
+      apk add --no-cache curl bash
+      curl -L https://carvel.dev/install.sh | bash
+
+      cat > values.yml <<EOF
+      #@data/values
+      ---
+      pipeline: $PIPELINE
+      environment: $TARGET_ENV
+      EOF
+
+      ytt -f .gitlab/ci/"$PIPELINE".yml -f values.yml > generated.yml
+  artifacts:
+    paths:
+      - generated.yml
+
+Trigger Pipeline:
+  stage: trigger
+  needs: ["Generate Config"]
+  rules:
+    - if: *is_manual
+      when: always
+    - when: never
+  trigger:
+    include:
+      - artifact: generated.yml
+        job: Generate Config
+    strategy: depend
